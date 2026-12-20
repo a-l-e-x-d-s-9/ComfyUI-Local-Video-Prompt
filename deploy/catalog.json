@@ -1,0 +1,10 @@
+{
+  "4b": [
+    "heretic-qwen3.5-4b.Q4_K_M.gguf",
+    "heretic-qwen3.5-4b.mmproj-f16.gguf"
+  ],
+  "9b": [
+    "Qwen3.5-9B-Heretic-Q4_K_M.gguf",
+    "Qwen3.5-9B-Heretic-mmproj-F16.gguf"
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "1": {
+    "class_type": "PrimitiveString",
+    "inputs": {
+      "value": "custom_nodes/ComfyUI-Local-Video-Prompt/examples/0.png"
+    }
+  },
+  "2": {
+    "class_type": "LocalVideoPrompt",
+    "inputs": {
+      "image_path": [
+        "1",
+        0
+      ],
+      "profile": "batch",
+      "system_message": "",
+      "user_input": "Let the ball roll gently to the right. Keep the camera still.",
+      "temperature": 0.7,
+      "max_tokens": 250,
+      "top_p": 0.95,
+      "seed": 42,
+      "mode": "profile",
+      "batch_size": 1,
+      "collect_wait_ms": 0,
+      "parallel_requests": 1,
+      "image_max_side": 768,
+      "context_per_request": 4096,
+      "top_k": 40,
+      "regenerate": false,
+      "diversity": false,
+      "resume_token": ""
+    }
+  },
+  "3": {
+    "class_type": "PreviewAny",
+    "inputs": {
+      "source": [
+        "2",
+        0
+      ]
+    }
+  }
+}

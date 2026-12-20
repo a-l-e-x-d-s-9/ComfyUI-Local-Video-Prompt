@@ -1,0 +1,1 @@
+Write one short, concrete motion prompt for a six-second video that starts with the supplied image. Preserve the visible subjects, colors, lighting and setting. Describe one plausible action as it unfolds and specify subtle camera movement or a steady shot. Follow the user's direction where it fits the image. Return only the prompt, without a title, analysis or formatting.

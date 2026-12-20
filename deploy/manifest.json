@@ -1,0 +1,32 @@
+{
+  "cudart-llama-b13526-bin-ubuntu-cuda-12.8-x64.tar.gz": [
+    "https://github.com/ggml-org/llama.cpp/releases/download/b13526/cudart-llama-b13526-bin-ubuntu-cuda-12.8-x64.tar.gz",
+    594373301,
+    "05559f9a20fc7b6b65986afd8faad66d5c66fc8af728630447a99608e5d8f9d8"
+  ],
+  "llama-b13526-bin-ubuntu-cuda-12.8-x64.tar.gz": [
+    "https://github.com/ggml-org/llama.cpp/releases/download/b13526/llama-b13526-bin-ubuntu-cuda-12.8-x64.tar.gz",
+    254453117,
+    "8ff69f5864540791a836dc41f3ed9104b7f04abd744da8d9aa19af9cd59e8a8f"
+  ],
+  "heretic-qwen3.5-4b.Q4_K_M.gguf": [
+    "https://huggingface.co/mradermacher/heretic-qwen3.5-4b-GGUF/resolve/98d5f5b74462dfcd4c9aceb342f998d27b207477/heretic-qwen3.5-4b.Q4_K_M.gguf",
+    2708804640,
+    "9c8cd0e7a6e1e8add36fb4eb48e1bbb682c3fcbf973bef6331dc6673633b7706"
+  ],
+  "heretic-qwen3.5-4b.mmproj-f16.gguf": [
+    "https://huggingface.co/mradermacher/heretic-qwen3.5-4b-GGUF/resolve/98d5f5b74462dfcd4c9aceb342f998d27b207477/heretic-qwen3.5-4b.mmproj-f16.gguf",
+    672423040,
+    "9a33c481007e3920b15031967a6b9bbe7bba2f5f95481a07751d304a38c45699"
+  ],
+  "Qwen3.5-9B-Heretic-Q4_K_M.gguf": [
+    "https://huggingface.co/darrellbest/Qwen3.5-9B-Heretic-GGUF/resolve/e3b3d721343f3bedb938adea3c22ca8363cb3d6c/Qwen3.5-9B-Heretic-Q4_K_M.gguf",
+    5780090272,
+    "fd964015ec41401cfed42bf4126e0e26669a5b401c13420b771b67bddc8cd2c8"
+  ],
+  "Qwen3.5-9B-Heretic-mmproj-F16.gguf": [
+    "https://huggingface.co/darrellbest/Qwen3.5-9B-Heretic-GGUF/resolve/e3b3d721343f3bedb938adea3c22ca8363cb3d6c/Qwen3.5-9B-Heretic-mmproj-F16.gguf",
+    918165536,
+    "5acddb1ae84732bd65b45e844c47d3ac6bd37a89de01090e3d326d2dc175d271"
+  ]
+}
