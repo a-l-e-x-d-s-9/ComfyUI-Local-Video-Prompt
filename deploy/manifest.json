@@ -28,5 +28,15 @@
     "https://huggingface.co/darrellbest/Qwen3.5-9B-Heretic-GGUF/resolve/e3b3d721343f3bedb938adea3c22ca8363cb3d6c/Qwen3.5-9B-Heretic-mmproj-F16.gguf",
     918165536,
     "5acddb1ae84732bd65b45e844c47d3ac6bd37a89de01090e3d326d2dc175d271"
+  ],
+  "Qwen3.5-9B-ultra-heretic.Q4_K_S.gguf": [
+    "https://huggingface.co/mradermacher/Qwen3.5-9B-ultra-heretic-GGUF/resolve/da9936d1f4abcc47a123f09c4d6c4023b8533cbc/Qwen3.5-9B-ultra-heretic.Q4_K_S.gguf",
+    5340620160,
+    "2fe82348d1a4c8c605219837236f98f57f0432ac4fdcbb45ba5e4ee2fd5e5ea3"
+  ],
+  "Qwen3.5-9B-ultra-heretic.mmproj-Q8_0.gguf": [
+    "https://huggingface.co/mradermacher/Qwen3.5-9B-ultra-heretic-GGUF/resolve/da9936d1f4abcc47a123f09c4d6c4023b8533cbc/Qwen3.5-9B-ultra-heretic.mmproj-Q8_0.gguf",
+    624229792,
+    "b947217a186f2688105f65791c99239c7c3a9fd63cd348094c450bd13d7e3174"
   ]
 }

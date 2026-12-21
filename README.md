@@ -8,21 +8,21 @@ Use a trusted Linux x86-64 host with a compatible NVIDIA driver for CUDA 12.8, n
 
 1. Place this repository in `ComfyUI/custom_nodes/ComfyUI-Local-Video-Prompt`. Activate the ComfyUI Python environment or set `COMFYUI_PYTHON` to its absolute Python executable.
 2. From the node directory, run `./install.sh --list-gpus`. Use physical NVIDIA indices or full GPU UUIDs. For a single GPU you may omit the index.
-3. Review [the model catalog](deploy/catalog.json) and [download sources](deploy/manifest.json). Choose a model explicitly. Both Qwen3.5 variants use Q4_K_M weights with matching F16 vision projectors. Check the upstream model terms before downloading, especially for the 4B derivative whose licensing is unclear. No weights or binaries are included.
+3. Review [the model catalog](deploy/catalog.json) and [download sources](deploy/manifest.json). The default `9b-ultra` uses Qwen3.5 9B Ultra Heretic Q4_K_S and its Q8_0 vision projector. Allow at least 6448 MiB of free GPU memory for the initial size check. Actual requirements depend on the driver and runtime. Check the upstream model terms before downloading, especially for the 4B derivative whose licensing is unclear. No weights or binaries are included.
 4. Run one of the commands below. Restart ComfyUI after adding the extension.
 
 ### One GPU
 
 ```sh
-./install.sh --profile batch --gpu 0 --model 4b
+./install.sh --profile batch --gpu 0 --model 9b-ultra
 ```
 
-Use `--model 9b` for the larger checkpoint if it fits. Batch mode unloads ComfyUI models, prepares a group of compatible queued requests, then releases llama.cpp before the video stage. Use batch size 1 for minimum initial delay. A size of 0 collects all currently contiguous compatible jobs. A stable API client ID enables grouping across submissions.
+Use `--model 4b` for a smaller model or `--model 9b` for the previous 9B Heretic. Both alternatives use Q4_K_M weights and F16 projectors. Batch mode unloads ComfyUI models, prepares a group of compatible queued requests, then releases llama.cpp before the video stage. Use batch size 1 for minimum initial delay. A size of 0 collects all currently contiguous compatible jobs. A stable API client ID enables grouping across submissions.
 
 ### Separate inference and rendering GPUs
 
 ```sh
-./install.sh --profile prefetch --gpu 0 --render-gpu 1 --model 4b
+./install.sh --profile prefetch --gpu 0 --render-gpu 1 --model 9b-ultra
 ```
 
 Start ComfyUI on the specified render GPU. The first job waits for its own text. While that job continues, the node can prepare the next compatible queued prompt. The inference server expires after five idle minutes. The node checks actual device placement at execution. Keep parallel requests at 1 with the supplied profiles.

@@ -6,5 +6,9 @@
   "9b": [
     "Qwen3.5-9B-Heretic-Q4_K_M.gguf",
     "Qwen3.5-9B-Heretic-mmproj-F16.gguf"
+  ],
+  "9b-ultra": [
+    "Qwen3.5-9B-ultra-heretic.Q4_K_S.gguf",
+    "Qwen3.5-9B-ultra-heretic.mmproj-Q8_0.gguf"
   ]
 }

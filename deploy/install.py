@@ -25,7 +25,7 @@ def main():
     parser.add_argument("--list-gpus", action="store_true")
     parser.add_argument("--gpu", help="Physical NVIDIA index or UUID for llama.cpp")
     parser.add_argument("--render-gpu", help="Physical ComfyUI GPU index or UUID")
-    parser.add_argument("--model", choices=["4b", "9b"])
+    parser.add_argument("--model", choices=["9b-ultra", "4b", "9b"], default="9b-ultra")
     parser.add_argument("--profile", choices=["batch", "prefetch"], default="batch")
     parser.add_argument("--state", type=Path, default=Path.home() / ".local/share/comfyui-local-video-prompt")
     parser.add_argument("--offline", action="store_true", help="Use only existing archives and GGUF files")
@@ -36,8 +36,6 @@ def main():
         for row in devices:
             print(*row)
         return
-    if not args.model:
-        parser.error("Select --model after reviewing the model terms")
     gpu = select(devices, args.gpu, args.render_gpu, args.profile)
     state = args.state.expanduser().resolve()
     if state == ROOT or ROOT in state.parents:

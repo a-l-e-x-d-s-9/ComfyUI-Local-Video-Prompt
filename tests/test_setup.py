@@ -14,6 +14,25 @@ import runtime  # noqa: E402
 class Setup(unittest.TestCase):
     devices = [("2", "gpu-a"), ("7", "gpu-b")]
 
+    def test_default_vision_pair(self):
+        catalog = json.loads((ROOT / "deploy/catalog.json").read_text())
+        manifest = json.loads((ROOT / "deploy/manifest.json").read_text())
+        with patch.object(install, "cards", return_value=self.devices[:1]), patch.object(
+            sys, "argv", ["install", "--plan"]
+        ), patch("builtins.print") as output:
+            install.main()
+        model = output.call_args.args[1]
+        self.assertEqual(model, "9b-ultra")
+        self.assertEqual(catalog[model], [
+            "Qwen3.5-9B-ultra-heretic.Q4_K_S.gguf",
+            "Qwen3.5-9B-ultra-heretic.mmproj-Q8_0.gguf",
+        ])
+        for name in catalog[model]:
+            url, size, checksum = manifest[name]
+            self.assertTrue(url.endswith("/" + name))
+            self.assertGreater(size, 0)
+            self.assertEqual(len(checksum), 64)
+
     def test_physical_selection(self):
         self.assertEqual(install.select(self.devices, "7", "gpu-a", "prefetch"), "gpu-b")
         self.assertEqual(install.select(self.devices[:1], None, None, "batch"), "gpu-a")
