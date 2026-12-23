@@ -29,8 +29,16 @@ class Coordinator:
         self.failure = {}
         self.blocked = False
         self.stopping = False
+        self.decoder_request = None
+        self.refilling = None
 
-    def pending(self, r):
+    def yield_to_decoder(self):
+        # Signal before the decoder waits for the current request's lock.
+        running, _ = self.snapshot()
+        if running:
+            self.decoder_request = running[0][1]
+
+    def pending(self, r, limit=None):
         running, q = self.snapshot()
         if not running or running[0][1] != r["prompt_id"]:
             return []
@@ -40,6 +48,8 @@ class Coordinator:
             if not other or other["group"] != r["group"] or other.get("deferred"):
                 break
             result.append(other)
+            if len(result) == limit:
+                break
         return result
 
     def collect(self, r):
@@ -73,9 +83,12 @@ class Coordinator:
         self.stopping = True
         self.idle()
 
-    def process(self, r, ahead=False):
+    def process(self, r, ahead=False, owner=None):
         with self.lock:
-            if self.stopping:
+            def yielded():
+                return owner is not None and self.decoder_request == owner
+
+            if self.stopping or yielded():
                 raise InterruptedError()
             if self.blocked:
                 raise RuntimeError("GPU recovery failed. Inspect nvidia-smi and restart ComfyUI.")
@@ -119,7 +132,7 @@ class Coordinator:
                         head
                         and (
                             head["token"] == job["token"]
-                            or any(x["token"] == job["token"] for x in self.pending(head)[:1])
+                            or any(x["token"] == job["token"] for x in self.pending(head, head.get("prefetch_depth", 1)))
                         )
                     )
                 return any(x["token"] == job["token"] for x in self.pending(r))
@@ -130,15 +143,33 @@ class Coordinator:
             keep = False
             try:
                 if not self.resident:
-                    try:
-                        start = time.monotonic()
-                        s.start(self.release if batch else lambda: None, cancelled)
-                        logging.info("Local video: ready in %.2fs", time.monotonic() - start)
-                    except Exception:
-                        self.failure[r["profile"]] = time.monotonic() + 30
-                        raise
+                    adaptive = bool(r.get("prefetch_depth"))
+                    for attempt in range(3 if adaptive else 1):
+                        try:
+                            start = time.monotonic()
+                            s.start(self.release if batch else lambda: None, lambda: cancelled() or yielded())
+                            logging.info("Local video: ready in %.2fs", time.monotonic() - start)
+                            break
+                        except Exception as exc:
+                            if cancelled() or yielded():
+                                raise InterruptedError() from exc
+                            transient = isinstance(exc, (BlockingIOError, TimeoutError)) or str(exc).startswith(
+                                ("Insufficient free GPU memory", "Local startup failed")
+                            )
+                            if not adaptive or not transient or attempt == 2:
+                                if not (adaptive and ahead):
+                                    self.failure[r["profile"]] = time.monotonic() + 30
+                                raise
+                            logging.warning("Local video: startup retry %d (%s)", attempt + 1, exc)
+                            previous, s = s, None
+                            self.stop(previous)
+                            for _ in range(10 * (attempt + 1)):
+                                if cancelled() or yielded():
+                                    raise InterruptedError()
+                                time.sleep(0.1)
+                            s = self.factory(c)
                 for index, job in enumerate(jobs):
-                    if cancelled():
+                    if cancelled() or yielded():
                         raise InterruptedError()
                     if not live(job):
                         continue
@@ -162,10 +193,10 @@ class Coordinator:
                     futures[pool.submit(s.ask, req)] = (job, context)
                     if index + 1 < len(jobs) and len(futures) < c["slots"] and not job["diversity"]:
                         continue
-                    self.finish(futures, store, live, cancelled)
+                    self.finish(futures, store, live, cancelled, owner is not None)
                     if job["diversity"]:
                         history = (store.read(job) or {}).get("response", "")[:240]
-                self.finish(futures, store, live, cancelled)
+                self.finish(futures, store, live, cancelled, owner is not None)
                 row = store.read(r)
                 if not row or row["error"]:
                     raise RuntimeError(row["error"] if row else "Local job removed")
@@ -188,9 +219,10 @@ class Coordinator:
                 pool.shutdown(wait=False, cancel_futures=True)
                 if not keep:
                     self.resident = None
-                    self.stop(s)
+                    if s is not None:
+                        self.stop(s)
 
-    def finish(self, futures, store, live, cancelled):
+    def finish(self, futures, store, live, cancelled, speculative=False):
         while futures:
             if cancelled():
                 raise InterruptedError()
@@ -202,6 +234,9 @@ class Coordinator:
                     text, _ = f.result()
                     check(job)
                 except Exception:
+                    if speculative:
+                        # A failed speculative attempt must not poison a later foreground request.
+                        raise
                     logging.warning("Local video: generation failed")
                     store.write(
                         job,
@@ -218,16 +253,56 @@ class Coordinator:
             raise RuntimeError("Local submission unresolved. Check profile, first frame and prompt inputs.")
         return r
 
+    def refill(self, r):
+        target = r["prefetch_depth"]
+        low = target // 3
+        store = Store(self.config(r)["cache"])
+        budget = None
+        made = 0
+        deadline = time.monotonic() + 15
+        while not self.stopping and not self.interrupt() and self.decoder_request != r["prompt_id"]:
+            queue = self.pending(r, target)
+            missing = [job for job in queue if not store.read(job)]
+            if not missing:
+                if len(queue) == target:
+                    self.refilling = None
+                    return
+                # Folder queues arrive incrementally during the first sampling pass.
+                if self.resident is None or time.monotonic() >= deadline:
+                    return
+                time.sleep(0.2)
+                continue
+            ready = queue.index(missing[0])
+            if budget is None:
+                if ready > low and self.refilling != r["group"]:
+                    logging.info("Local video: %d/%d prompts ready, skipping reload", ready, target)
+                    return
+                self.refilling = r["group"]
+                budget = target if self.resident is not None and not ready else target - low
+                logging.info("Local video: %d/%d ready, preparing up to %d", ready, target, budget)
+            self.process(missing[0], ahead=True, owner=r["prompt_id"])
+            made += 1
+            deadline = time.monotonic() + 3
+            logging.info("Local video: cached future prompt %d/%d", made, budget)
+            if made >= budget:
+                self.refilling = None
+                return
+
     def lookahead(self, r):
         try:
-            while not self.stopping:
+            while not self.stopping and self.decoder_request != r["prompt_id"]:
                 running, q = self.snapshot()
                 if not running or running[0][1] != r["prompt_id"]:
                     return
                 if q:
+                    if r.get("prefetch_depth"):
+                        return self.refill(r)
                     for job in self.pending(r)[:1]:
                         self.process(job, True)
                     return
                 time.sleep(0.1)
-        except Exception:
-            logging.warning("Local video: lookahead unavailable")
+        except InterruptedError:
+            logging.info("Local video: prefetch yielded to decoder or cancellation")
+        except Exception as exc:
+            reason = str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__
+            logging.warning("Local video: lookahead unavailable (%s)", reason)

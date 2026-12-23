@@ -93,7 +93,7 @@ class LocalVideoPrompt:
                     "INT",
                     {"default": -1, "min": -1, "max": 0xFFFFFFFFFFFFFFFF, "control_after_generate": True},
                 ),
-                "mode": (["profile", "local_prefetch", "local_batch"],),
+                "mode": (["profile", "local_prefetch", "local_batch", "adaptive_prefetch"],),
                 "batch_size": ("INT", {"default": 30, "min": 0, "max": 10000}),
                 "collect_wait_ms": ("INT", {"default": 1500, "min": 0, "max": 1500}),
                 "parallel_requests": ("INT", {"default": 1, "min": 1, "max": 2}),
@@ -234,10 +234,15 @@ def prepare(data):
             raise ValueError()
         c = config_file()[name]
         protect(c["cache"])
+        adaptive = r["mode"] == "adaptive_prefetch"
+        if adaptive:
+            if c["mode"] != "local_prefetch" or not 1 <= r["batch_size"] <= 64:
+                raise ValueError("Adaptive prefetch needs a separate GPU and a target of 1–64")
         if c["mode"] != ("local_prefetch" if name in ("desktop_2080", "prefetch") else "local_batch") or r[
             "mode"
         ] not in (
             "profile",
+            "adaptive_prefetch",
             c["mode"],
         ):
             raise ValueError()
@@ -251,6 +256,8 @@ def prepare(data):
         for a, v in r.items():
             if a != "image_path":
                 inp[a] = v
+        if adaptive:
+            r["prefetch_depth"] = r["batch_size"]
         geom, duration = geometry(g, inp["image_path"])
         if not r["system_message"]:
             r["system_message"] = Path(__file__).with_name("template.txt").read_text()
@@ -309,6 +316,8 @@ def prepare(data):
                 r["diversity"],
             ]
         )
+        if adaptive:
+            r["group"] = digest([r["group"], "adaptive_prefetch"])
         inp["request_json"] = json.dumps(r)
         g[k].pop("is_changed", None)
         if geom:

@@ -87,11 +87,9 @@ class Service:
         fcntl.flock(self.lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
         release()
         self.before = free(self.gpu)
-        if (
-            self.before
-            < c["reserve"] + sum(Path(c[k]).stat().st_size for k in ["model", "projector"]) // 1048576
-        ):
-            raise RuntimeError("Insufficient free GPU memory")
+        required = c["reserve"] + sum(Path(c[k]).stat().st_size for k in ["model", "projector"]) // 1048576
+        if self.before < required:
+            raise RuntimeError(f"Insufficient free GPU memory ({self.before} MiB free, {required} MiB required)")
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]

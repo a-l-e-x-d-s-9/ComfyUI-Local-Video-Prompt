@@ -76,4 +76,13 @@ class Registration(unittest.TestCase):
                 )
                 self.assertTrue(result["system_message"])
                 self.assertEqual(result["image_path"], str(ROOT / "examples/0.png"))
+            graph = json.loads((ROOT / "examples/motion.api.json").read_text())
+            graph["1"]["inputs"]["value"] = str(ROOT / "examples/0.png")
+            inputs = graph["2"]["inputs"]
+            inputs.update(profile="desktop_2080", mode="adaptive_prefetch", batch_size=12)
+            prepare({"prompt": graph})
+            request = json.loads(inputs["request_json"])
+            self.assertEqual(request["prefetch_depth"], 12)
+            self.assertEqual(request["mode"], "local_prefetch")
+            self.assertEqual(inputs["mode"], "adaptive_prefetch")
             prepare.__globals__["protect"](str(self.root / "cache")).close()

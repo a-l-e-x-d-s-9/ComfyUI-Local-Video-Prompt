@@ -50,3 +50,20 @@ Stock ComfyUI-Prompt-Prefetch is optional and can coexist in separate graphs. An
 Run `python -m unittest discover -s tests` on Linux with Pillow and local sockets available. The tests use synthetic data and require no model or GPU. The installer performs the separate CUDA integration check.
 
 MIT license. Queue selection code derives from ComfyUI-Prompt-Prefetch. Third-party models and runtimes have their own terms.
+
+### Adaptive prefetch
+
+Select `adaptive_prefetch` with a separate-GPU prefetch profile. Set
+`batch_size` to the desired number of future prompts (1–64). With 12,
+the first request runs immediately and the warm model prepares up to 12
+more. At four ready prompts or fewer, a refill can add up to eight.
+Interrupted refills can resume on the next workflow. Only compatible
+queued requests from the same group are eligible. A decoder integration
+can call `coordinator.yield_to_decoder()` before acquiring the coordinator
+lock to stop a refill at a request boundary or cancel startup. It must
+also prevent new GPU loads until decoding finishes.
+
+Adaptive mode retries transient startup failures twice, rechecking free
+VRAM each time. Failed speculative requests remain eligible for a later
+foreground attempt. Existing profile and local_prefetch modes retain
+one-request lookahead. Batch profiles keep their existing behavior.

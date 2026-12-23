@@ -1,0 +1,102 @@
+import json
+from unittest.mock import patch
+
+import test_local as local
+
+
+class Adaptive(local.unittest.TestCase):
+    enqueue = local.TestCoordinator.enqueue
+
+    def setUp(self):
+        local.TestCoordinator.setUp(self)
+        self.c.update(mode="local_prefetch", idle=3600)
+        self.addCleanup(self.worker.shutdown)
+        self.enqueue(40)
+        for item in self.q:
+            inputs = item[2]["p"]["inputs"]
+            req = json.loads(inputs["request_json"])
+            inputs["request_json"] = json.dumps(dict(req, prefetch_depth=12))
+
+    def step(self):
+        current = self.worker.current()
+        self.worker.process(current)
+        if len(self.q) > 1:
+            self.worker.lookahead(current)
+        self.worker.yield_to_decoder()
+        self.worker.idle()
+        self.q.pop(0)
+
+    def test_queue(self):
+        self.step()
+        self.assertEqual(self.c["calls"], [list(range(13))])
+        for _ in range(7):
+            self.step()
+        self.assertEqual(len(self.c["calls"]), 1)
+        self.step()
+        self.assertEqual(self.c["calls"][1], list(range(13, 21)))
+        while self.q:
+            self.step()
+        self.assertEqual([len(x) for x in self.c["calls"]], [13, 8, 8, 8, 3])
+        self.assertEqual(sum(self.c["calls"], []), list(range(40)))
+
+    def test_incremental_queue(self):
+        rest, self.q = self.q[2:], self.q[:2]
+        with patch.object(local.co.time, "sleep", side_effect=lambda t: self.q.append(rest.pop(0))):
+            self.step()
+        self.assertEqual(self.c["calls"][0], list(range(13)))
+
+    def test_decoder_priority_and_partial_refill(self):
+        original = local.Fake.ask
+
+        def ask(service, r):
+            if r["seed"] == 6:
+                self.worker.yield_to_decoder()
+            return original(service, r)
+
+        with patch.object(local.Fake, "ask", ask):
+            self.step()
+        self.assertEqual(self.c["calls"], [list(range(7))])
+        self.step()
+        self.assertEqual(self.c["calls"][1], list(range(7, 14)))
+
+    def test_startup_retries(self):
+        self.worker.process(self.worker.current())
+        self.worker.idle()
+        failures = [RuntimeError("Insufficient free GPU memory"), BlockingIOError(), None]
+        with patch.object(local.Fake, "start", side_effect=failures) as start, patch.object(local.co.time, "sleep"):
+            self.worker.lookahead(self.worker.current())
+            self.assertEqual(start.call_count, 3)
+        self.assertEqual(len(self.c["calls"][0]), 9)
+
+    def test_cancel_load(self):
+        self.worker.process(self.worker.current())
+        self.worker.idle()
+
+        def start(service, release, cancel):
+            self.worker.yield_to_decoder()
+            self.assertTrue(cancel())
+            raise RuntimeError("Local startup failed or cancelled")
+
+        with patch.object(local.Fake, "start", start):
+            self.worker.lookahead(self.worker.current())
+        self.assertFalse(self.worker.failure)
+        self.assertIsNone(self.worker.resident)
+
+    def test_error_does_not_poison_cache(self):
+        self.c["bad"] = 1
+        self.step()
+        del self.c["bad"]
+        self.assertEqual(self.worker.process(self.worker.current())["response"], "1move1")
+
+    def test_other_group(self):
+        self.q.insert(5, (4.5, "other", {}))
+        with patch.object(local.co.time, "sleep", side_effect=lambda t: t == 0.2 and self.worker.yield_to_decoder()):
+            self.step()
+        self.assertEqual(self.c["calls"], [list(range(5))])
+
+    def test_old_mode(self):
+        r = self.worker.current()
+        del r["prefetch_depth"]
+        self.worker.process(r)
+        self.worker.lookahead(r)
+        self.assertEqual(self.c["calls"], [[0, 1]])
