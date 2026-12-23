@@ -30,7 +30,31 @@ class Coordinator:
         self.blocked = False
         self.stopping = False
         self.decoder_request = None
+        self.decode_events = {}
         self.refilling = None
+
+    def reserve_decode_gpu(self, gpu):
+        """Pause inference on this UUID until the returned release callback runs."""
+        running, _ = self.snapshot()
+        request = extract(running[0]) if running else None
+        if request and self.config(request)["gpu"] == gpu:
+            self.yield_to_decoder()
+        with self.lock:
+            prior = self.decode_events.get(gpu)
+            if prior and not prior.is_set():
+                raise RuntimeError("Decoder GPU already reserved")
+            if self.resident and self.resident.c["gpu"] == gpu:
+                self.idle()
+            event = threading.Event()
+            self.decode_events[gpu] = event
+            # The worker must be able to release even during a foreground cache miss.
+            return event.set
+
+    def wait_for_decoder(self, gpu):
+        event = self.decode_events.get(gpu)
+        while event and not event.wait(0.2):
+            if self.stopping or self.interrupt():
+                raise InterruptedError()
 
     def yield_to_decoder(self):
         # Signal before the decoder waits for the current request's lock.
@@ -115,6 +139,8 @@ class Coordinator:
                 and self.resident.proc.poll() is not None
             ):
                 self.idle()
+            if not self.resident and "gpu" in c:
+                self.wait_for_decoder(c["gpu"])
             s = self.resident or self.factory(c)
 
             def cancelled():
@@ -274,7 +300,7 @@ class Coordinator:
                 continue
             ready = queue.index(missing[0])
             if budget is None:
-                if ready > low and self.refilling != r["group"]:
+                if ready > low and (self.refilling != r["group"] or ready >= target - low):
                     logging.info("Local video: %d/%d prompts ready, skipping reload", ready, target)
                     return
                 self.refilling = r["group"]
@@ -290,6 +316,9 @@ class Coordinator:
 
     def lookahead(self, r):
         try:
+            # Wait outside the lock so the next job can read its cached prompt.
+            if self.decode_events:
+                self.wait_for_decoder(self.config(r)["gpu"])
             while not self.stopping and self.decoder_request != r["prompt_id"]:
                 running, q = self.snapshot()
                 if not running or running[0][1] != r["prompt_id"]:

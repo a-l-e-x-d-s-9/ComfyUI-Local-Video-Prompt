@@ -100,3 +100,33 @@ class Adaptive(local.unittest.TestCase):
         self.worker.process(r)
         self.worker.lookahead(r)
         self.assertEqual(self.c["calls"], [[0, 1]])
+
+    def test_decoder_reservation(self):
+        from concurrent.futures import ThreadPoolExecutor
+        self.c["gpu"] = "test-device"
+        self.worker.process(self.worker.current())
+        release = self.worker.reserve_decode_gpu(self.c["gpu"])
+        self.assertIsNone(self.worker.resident)
+        with self.assertRaises(RuntimeError):
+            self.worker.reserve_decode_gpu(self.c["gpu"])
+        with ThreadPoolExecutor(2) as pool:
+            try:
+                self.assertTrue(pool.submit(self.worker.process, self.worker.current()).result(1))
+                miss = pool.submit(self.worker.process, local.co.extract(self.q[1]))
+                self.assertFalse(miss.done())
+            finally:
+                release()
+            self.assertTrue(miss.result(2))
+
+    def test_skip_small_top_up(self):
+        original = local.Fake.ask
+
+        def stop_at_eleven(service, req):
+            if req["seed"] == 11:
+                self.worker.yield_to_decoder()
+            return original(service, req)
+
+        with patch.object(local.Fake, "ask", stop_at_eleven):
+            self.step()
+        self.step()
+        self.assertEqual(len(self.c["calls"]), 1)

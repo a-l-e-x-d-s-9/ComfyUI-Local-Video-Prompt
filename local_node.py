@@ -78,6 +78,8 @@ atexit.register(coordinator.shutdown)
 
 
 class LocalVideoPrompt:
+    reserve_decode_gpu = staticmethod(coordinator.reserve_decode_gpu)
+
     @classmethod
     def INPUT_TYPES(cls):
         return {

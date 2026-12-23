@@ -67,3 +67,12 @@ Adaptive mode retries transient startup failures twice, rechecking free
 VRAM each time. Failed speculative requests remain eligible for a later
 foreground attempt. Existing profile and local_prefetch modes retain
 one-request lookahead. Batch profiles keep their existing behavior.
+
+### Sharing a GPU with a decoder
+
+An output extension can call `LocalVideoPrompt.reserve_decode_gpu(gpu_uuid)`
+on the registered node class before starting a worker. Call the returned
+release callback in a `finally` block, including if worker launch fails.
+Cached prompts remain available while new inference on that GPU waits.
+When a refill is interrupted and at least two thirds of the target is
+already available, the next job skips a small top-up.
