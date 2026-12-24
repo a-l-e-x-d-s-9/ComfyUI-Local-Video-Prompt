@@ -133,7 +133,7 @@ class LocalVideoPrompt:
         check(r)
         if r["mode"] == "local_prefetch" and not r.get("deferred"):
             threading.Thread(target=coordinator.lookahead, args=(r,), daemon=True).start()
-        return row["response"], "", True, "ready", r["seed"]
+        return row["response"], "", True, "ready", row.get("used_seed", r["seed"])
 
 
 class LocalLoaderGate:

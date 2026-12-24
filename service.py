@@ -53,6 +53,10 @@ def picture(path, side, expected=None, geometry=None):
     return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
 
 
+class InvalidCompletion(ValueError):
+    """Unusable model output. Only include safe diagnostic metadata."""
+
+
 class Service:
     proc = None
 
@@ -199,7 +203,22 @@ class Service:
             or not content.strip()
             or "<think" in content
         ):
-            raise ValueError("Empty, reasoning or truncated response")
+            reason = choice["finish_reason"]
+            if reason == "length":
+                issue = "token limit reached"
+            elif reason != "stop":
+                issue = "unexpected finish reason"
+            elif msg.get("reasoning_content") or msg.get("reasoning") or (
+                isinstance(content, str) and "<think" in content
+            ):
+                issue = "reasoning in response"
+            else:
+                issue = "empty response"
+            count = (result.get("usage") or {}).get("completion_tokens")
+            raise InvalidCompletion(
+                f"{issue} (completion tokens={count if isinstance(count, int) else 'unknown'}, "
+                f"max_tokens={r['max_tokens']})"
+            )
         return content.strip(), result["usage"]["completion_tokens"]
 
     def close(self):

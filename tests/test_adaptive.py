@@ -130,3 +130,50 @@ class Adaptive(local.unittest.TestCase):
             self.step()
         self.step()
         self.assertEqual(len(self.c["calls"]), 1)
+
+    def test_invalid_completion_retry_keeps_identity(self):
+        r = dict(self.worker.current(), temperature=0.8, max_tokens=250)
+        error = local.co.InvalidCompletion("token limit reached")
+        with patch.object(local.Fake, "ask", side_effect=[error, ("valid", 4)]) as ask:
+            row = self.worker.process(r)
+            self.assertEqual(row["response"], "valid")
+            self.assertEqual(row["seed"], r["seed"])
+            self.assertNotEqual(row["used_seed"], r["seed"])
+            self.assertEqual(ask.call_args.args[0], dict(r, seed=row["used_seed"]))
+            self.assertEqual(self.worker.process(r), row)
+            self.assertEqual(ask.call_count, 2)
+            self.assertEqual(len(self.c["calls"]), 1)
+
+    def test_persistent_invalid_completion_does_not_block_following_jobs(self):
+        inputs = self.q[3][2]["p"]["inputs"]
+        failed = dict(json.loads(inputs["request_json"]), temperature=0.8)
+        inputs["request_json"] = json.dumps(failed)
+        seeds = []
+        original = local.Fake.ask
+
+        def ask(service, req):
+            if req["token"] == failed["token"]:
+                seeds.append(req["seed"])
+                if len(seeds) <= 2:
+                    raise local.co.InvalidCompletion("token limit reached")
+            return original(service, req)
+
+        with patch.object(local.Fake, "ask", ask):
+            self.step()
+            self.assertIn(12, self.c["calls"][0])
+            self.assertIsNone(local.store.Store(self.c["cache"]).read(failed))
+            self.step()
+            self.step()
+            self.assertEqual(len(seeds), 2)
+            row = self.worker.process(self.worker.current())
+            self.assertEqual(len(set(seeds)), 3)
+            self.assertEqual(row["used_seed"], seeds[-1])
+
+    def test_greedy_and_decoder_yield_suppress_retry(self):
+        error = local.co.InvalidCompletion("empty response")
+        r = self.worker.current()
+        for temperature, allowed in [(0, True), (0.8, False)]:
+            with patch.object(local.Fake, "ask", side_effect=error) as ask:
+                with self.assertRaises(local.co.InvalidCompletion):
+                    self.worker.generate(local.Fake(self.c), dict(r, temperature=temperature), lambda: allowed)
+                self.assertEqual(ask.call_count, 1)

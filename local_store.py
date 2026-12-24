@@ -35,12 +35,13 @@ class Store:
             raise ValueError("Resume identity mismatch")
         return row
 
-    def write(self, r, response, error="", context=""):
+    def write(self, r, response, error="", context="", used_seed=None):
         row = dict(
             version=1,
             token=r["token"],
             identity=r["identity"],
             seed=r["seed"],
+            used_seed=r["seed"] if used_seed is None else used_seed,
             prompt_id=r.get("prompt_id"),
             created=time.time(),
             response=response,

@@ -5,7 +5,7 @@ import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 from .local_store import Store, check
-from .service import Service
+from .service import InvalidCompletion, Service
 
 
 def extract(item):
@@ -31,6 +31,7 @@ class Coordinator:
         self.stopping = False
         self.decoder_request = None
         self.decode_events = {}
+        self.deferred_tokens = set()
         self.refilling = None
 
     def reserve_decode_gpu(self, gpu):
@@ -216,7 +217,12 @@ class Coordinator:
                     req = dict(job)
                     if context:
                         req["system_message"] += "\nAvoid repeating this action when possible: " + context
-                    futures[pool.submit(s.ask, req)] = (job, context)
+
+                    def retry_allowed(item=job):
+                        return not cancelled() and not yielded() and live(item)
+
+                    future = pool.submit(self.generate, s, req, retry_allowed)
+                    futures[future] = (job, context)
                     if index + 1 < len(jobs) and len(futures) < c["slots"] and not job["diversity"]:
                         continue
                     self.finish(futures, store, live, cancelled, owner is not None)
@@ -224,7 +230,8 @@ class Coordinator:
                         history = (store.read(job) or {}).get("response", "")[:240]
                 self.finish(futures, store, live, cancelled, owner is not None)
                 row = store.read(r)
-                if not row or row["error"]:
+                deferred = ahead and not row and r["token"] in self.deferred_tokens
+                if not deferred and (not row or row["error"]):
                     raise RuntimeError(row["error"] if row else "Local job removed")
                 if not batch:
                     self.resident = s
@@ -248,6 +255,21 @@ class Coordinator:
                     if s is not None:
                         self.stop(s)
 
+    def generate(self, service, request, retry_allowed):
+        """Retry invalid sampled output once in the same model session."""
+        offsets = (0,)
+        if request.get("prefetch_depth") and request.get("temperature", 0) > 0:
+            offsets = (2,) if request["token"] in self.deferred_tokens else (0, 1)
+        for offset in offsets:
+            seed = (request["seed"] + offset * 2654435761) % 4294967295
+            try:
+                text, _ = service.ask(dict(request, seed=seed))
+                return text, seed
+            except InvalidCompletion as exc:
+                if offset == offsets[-1] or not retry_allowed():
+                    raise
+                logging.warning("Local video: %s. Retrying with a new prompt seed", exc)
+
     def finish(self, futures, store, live, cancelled, speculative=False):
         while futures:
             if cancelled():
@@ -257,21 +279,26 @@ class Coordinator:
                 if cancelled() or not live(job):
                     continue
                 try:
-                    text, _ = f.result()
+                    text, used_seed = f.result()
                     check(job)
-                except Exception:
+                except Exception as exc:
+                    if speculative and isinstance(exc, InvalidCompletion):
+                        self.deferred_tokens.add(job["token"])
+                        logging.warning("Local video: %s. Deferring this job until foreground", exc)
+                        continue
                     if speculative:
                         # A failed speculative attempt must not poison a later foreground request.
                         raise
-                    logging.warning("Local video: generation failed")
+                    reason = str(exc) if isinstance(exc, InvalidCompletion) else type(exc).__name__
+                    logging.warning("Local video: generation failed (%s)", reason)
                     store.write(
                         job,
                         "",
-                        "Local generation failed. Verify the image, model and token budget, then requeue.",
+                        f"Local generation failed ({reason}). Verify the image, model and token budget, then requeue.",
                         context,
                     )
                 else:
-                    store.write(job, text, context=context)
+                    store.write(job, text, context=context, used_seed=used_seed)
 
     def current(self):
         running, _ = self.snapshot()
@@ -288,7 +315,14 @@ class Coordinator:
         deadline = time.monotonic() + 15
         while not self.stopping and not self.interrupt() and self.decoder_request != r["prompt_id"]:
             queue = self.pending(r, target)
-            missing = [job for job in queue if not store.read(job)]
+            with self.lock:
+                self.deferred_tokens.intersection_update(
+                    [r["token"], *(job["token"] for job in queue)]
+                )
+                missing = [
+                    job for job in queue
+                    if job["token"] not in self.deferred_tokens and not store.read(job)
+                ]
             if not missing:
                 if len(queue) == target:
                     self.refilling = None
@@ -306,7 +340,8 @@ class Coordinator:
                 self.refilling = r["group"]
                 budget = target if self.resident is not None and not ready else target - low
                 logging.info("Local video: %d/%d ready, preparing up to %d", ready, target, budget)
-            self.process(missing[0], ahead=True, owner=r["prompt_id"])
+            if self.process(missing[0], ahead=True, owner=r["prompt_id"]) is None:
+                continue
             made += 1
             deadline = time.monotonic() + 3
             logging.info("Local video: cached future prompt %d/%d", made, budget)

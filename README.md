@@ -76,3 +76,15 @@ release callback in a `finally` block, including if worker launch fails.
 Cached prompts remain available while new inference on that GPU waits.
 When a refill is interrupted and at least two thirds of the target is
 already available, the next job skips a small top-up.
+
+### Invalid responses during adaptive prefetch
+
+With sampling enabled, an empty, truncated or reasoning-only response
+gets one retry with a different, deterministic prompt seed. The sampler
+seed and maximum output length stay unchanged. A decoder reservation or
+cancellation can suppress the retry. If prefetch still fails, later queued
+frames can continue and the deferred frame gets one foreground attempt.
+The node rejects unfinished output. Logs identify the reason and token
+count without recording the prompt. The resolved_seed output reports
+the successful prompt seed, including on cache hits. Resume identity
+continues to use the requested seed.

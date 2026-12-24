@@ -112,3 +112,18 @@ class ProviderTests(TestCase):
             self.assertEqual(listener.getsockname()[1], port)
             self.assertIsNotNone(service.proc.poll())
             service.proc.stdout.close()
+
+    def test_safe_completion_diagnostics(self):
+        for reason, content, expected in [
+            ("length", "private", "token limit reached"),
+            ("stop", "", "empty response"),
+            ("stop", "<think>private", "reasoning in response"),
+        ]:
+            self.server.http = Mock(return_value={
+                "choices": [{"finish_reason": reason, "message": {"content": content}}],
+                "usage": {"completion_tokens": 250},
+            })
+            with self.assertRaisesRegex(svc.InvalidCompletion, expected) as caught:
+                self.server.ask(self.req)
+            self.assertNotIn("private", str(caught.exception))
+            self.assertIn("max_tokens=250", str(caught.exception))
