@@ -168,7 +168,10 @@ def geometry(g, path):
 
     def source(link, kind, slot=0):
         node = g[link[0]]
-        if node["class_type"] != kind or link[1] != slot:
+        actual = node["class_type"]
+        if actual == "AlexDS9 FolderBatch Load Image":
+            actual = "FolderBatch Load Image"
+        if actual != kind or link[1] != slot:
             raise ValueError()
         return node["inputs"]
 

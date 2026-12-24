@@ -1,0 +1,17 @@
+[project]
+name = "comfyui-local-video-prompt"
+version = "1.0.0"
+description = "Generate motion prompts from images locally with llama.cpp, batch scheduling and GPU prefetch on Linux."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "alexds9" }]
+license = { file = "LICENSE" }
+dependencies = ["Pillow>=9", "numpy"]
+classifiers = ["Operating System :: POSIX :: Linux", "Environment :: GPU :: NVIDIA CUDA"]
+
+[project.urls]
+Repository = "https://github.com/a-l-e-x-d-s-9/ComfyUI-Local-Video-Prompt"
+
+[tool.comfy]
+PublisherId = "alexds9"
+DisplayName = "Local Video Prompt"
